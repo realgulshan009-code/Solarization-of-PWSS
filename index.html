@@ -270,36 +270,6 @@
       display: none;
     }
 
-    .thumb-rule-section {
-      margin-top: 1rem;
-      padding: 1rem;
-      background: #f0f8f5;
-      border: 1px solid var(--line);
-      border-radius: 10px;
-      display: none;
-    }
-
-    .thumb-rule-section.active {
-      display: block;
-    }
-
-    .view-btn {
-      background: #e8f5e9;
-      color: var(--leaf);
-      border: 1px solid var(--leaf);
-      padding: 0.5rem 1rem;
-      border-radius: 8px;
-      cursor: pointer;
-      font-weight: 600;
-      font-size: 0.9rem;
-      margin-top: 0.8rem;
-    }
-
-    .view-btn:hover {
-      background: var(--leaf);
-      color: #fff;
-    }
-
     canvas {
       width: 100%;
       max-width: 100%;
@@ -419,9 +389,31 @@
         <h3>Site Details</h3>
         <div class="calc-grid">
           <div>
+            <label for="latitude">Latitude</label>
+            <input type="text" id="latitude" placeholder="e.g., 26.9124° N" />
+          </div>
+          <div>
+            <label for="longitude">Longitude</label>
+            <input type="text" id="longitude" placeholder="e.g., 75.7873° E" />
+          </div>
+          <div>
+            <label for="elevation">Elevation above MSL (m)</label>
+            <input type="number" id="elevation" placeholder="e.g., 430" min="0" step="0.1" />
+          </div>
+          <div>
             <label for="landArea">Shadow-free Land Area (sq.m)</label>
             <input type="number" id="landArea" placeholder="e.g., 500" min="0" />
             <div class="input-note">Based on field verification</div>
+          </div>
+          <div>
+            <label for="dischargeLPD">Discharge (LPD)</label>
+            <input type="number" id="dischargeLPD" placeholder="e.g., 900000" min="0" step="1" />
+            <div class="input-note">Enter flow in liters per day, not m³/hr</div>
+          </div>
+          <div>
+            <label for="totalHead">Total Head (m)</label>
+            <input type="number" id="totalHead" placeholder="e.g., 120" min="0" step="0.1" />
+            <div class="input-note">Static head + friction/losses + fittings</div>
           </div>
           <div>
             <label for="dtwDist">Distance of DTW from Pump House (m)</label>
@@ -436,7 +428,7 @@
         <h3>Field Photographs</h3>
         <div class="upload-area" id="photoDropArea" onclick="document.getElementById('fieldPhotos').click();">
           <span class="upload-icon">&#128247;</span>
-          <p><strong>Click to upload field photographs</strong><br />Add option (JPG, PNG)</p>
+          <p><strong>Click to upload field photographs</strong><br />Minimum 4 photographs required (JPG, PNG)</p>
           <input type="file" id="fieldPhotos" accept="image/*" multiple style="display:none;" onchange="previewPhotos(this)" />
         </div>
         <div class="preview-grid" id="photoPreview"></div>
@@ -466,13 +458,6 @@
       <div class="result" id="output">
         <h3>Solar Sizing Results</h3>
         <div class="result-grid" id="resultGrid"></div>
-        <button class="view-btn" type="button" onclick="toggleThumbRuleDetails()">View Thumb Rule Details</button>
-        <div class="thumb-rule-section" id="thumbRuleSection">
-          <div class="result-item">
-            <span class="label">Number of Panels (Thumb rule)</span>
-            <span class="value" id="thumbRuleValue"></span>
-          </div>
-        </div>
       </div>
 
       <canvas id="layoutCanvas" width="760" height="360"></canvas>
@@ -491,8 +476,8 @@
       const countEl = document.getElementById("photoCount");
       container.innerHTML = "";
       const files = input.files;
-      countEl.textContent = files.length + " photograph(s) selected" + (files.length < 1 ? " — minimum 1 required" : "");
-      countEl.style.color = files.length < 1 ? "#c0392b" : "#27ae60";
+      countEl.textContent = files.length + " photograph(s) selected" + (files.length < 4 ? " — minimum 4 required" : "");
+      countEl.style.color = files.length < 4 ? "#c0392b" : "#27ae60";
       for (let i = 0; i < files.length; i++) {
         const reader = new FileReader();
         reader.onload = function(e) {
@@ -557,12 +542,33 @@
       const centEff = parseFloat(document.getElementById("centEff").value) || 70;
 
       const panelWattage = parseFloat(document.getElementById("panelWattage").value) || 0;
+      const latitude = document.getElementById("latitude").value.trim();
+      const longitude = document.getElementById("longitude").value.trim();
+      const elevation = parseFloat(document.getElementById("elevation").value);
       const landArea = parseFloat(document.getElementById("landArea").value);
+      const dischargeLPD = parseFloat(document.getElementById("dischargeLPD").value);
+      const totalHead = parseFloat(document.getElementById("totalHead").value);
       const dtwDist = parseFloat(document.getElementById("dtwDist").value);
 
       // Validations
       if (!division || !subdivision || !schemeName || !schemeId) {
         showError("Please fill in all scheme information fields.");
+        return;
+      }
+      if (!latitude || !longitude) {
+        showError("Please enter latitude and longitude for the site.");
+        return;
+      }
+      if (isNaN(elevation)) {
+        showError("Please enter the elevation above mean sea level.");
+        return;
+      }
+      if (isNaN(dischargeLPD) || dischargeLPD <= 0) {
+        showError("Please enter discharge in LPD.");
+        return;
+      }
+      if (isNaN(totalHead) || totalHead <= 0) {
+        showError("Please enter the total head in meters.");
         return;
       }
 
@@ -602,8 +608,8 @@
       }
 
       const photoCount = document.getElementById("fieldPhotos").files.length;
-      if (photoCount < 1) {
-        showError("Please upload a minimum of 1 field photograph.");
+      if (photoCount < 4) {
+        showError("Please upload a minimum of 4 field photographs.");
         return;
       }
 
@@ -637,6 +643,9 @@
       const totalPumpCount = (subHP > 0 ? subCount : 0) + (centHP > 0 ? centCount : 0);
       const thumbRulePanels = thumbRulePanelsPerPump * totalPumpCount;
 
+      // Inverter size = ceil(total motor kW × 1.25)
+      const inverterKW = Math.ceil(totalMotorKW * 1.25);
+
       // VFD size = ceil(total motor kW × 1.2)
       const vfdKW = Math.ceil(totalMotorKW * 1.2);
 
@@ -657,13 +666,20 @@
       output.style.display = "block";
 
       const results = [
+        { label: "Latitude", value: latitude },
+        { label: "Longitude", value: longitude },
+        { label: "Elevation above MSL", value: elevation.toFixed(1) + " m" },
+        { label: "Discharge", value: dischargeLPD.toLocaleString() + " LPD" },
+        { label: "Total Head", value: totalHead.toFixed(1) + " m" },
         { label: "Submersible Motor Load", value: subKW > 0 ? subKW.toFixed(2) + " kW" : "N/A" },
         { label: "Centrifugal Motor Load", value: centKW > 0 ? centKW.toFixed(2) + " kW" : "N/A" },
         { label: "Total Motor Load", value: totalMotorKW.toFixed(2) + " kW" },
         { label: "Solar Plant Capacity (×1.5)", value: solarKWp.toFixed(2) + " kWp" },
         { label: "Panel Wattage", value: singlePanelW + " Wp (" + singlePanelKW + " kWp)" },
         { label: "Panel Area (approx)", value: panelAreaSqm + " sq.m (±10%, i.e. " + panelAreaMin + "–" + panelAreaMax + " sq.m)" },
-        { label: "Number of Panels (by kWp)", value: thumbRulePanels },
+        { label: "Number of Panels (by kWp)", value: numPanels },
+        { label: "Thumb Rule Panels (voltage)", value: thumbRulePanelsPerPump + " per pump × " + totalPumpCount + " pump(s) = " + thumbRulePanels + " nos. (" + pumpVoltage + "V/" + vmpPerPanel + "V + 2)" },
+        { label: "Solar Inverter Size", value: inverterKW + " kW" },
         { label: "VFD Size", value: vfdKW + " kW" },
         { label: "Required Land Area", value: requiredArea + " sq.m" },
         { label: "Available Land Area", value: landArea + " sq.m" },
@@ -672,37 +688,30 @@
         { label: "North–South Spacing", value: nsSpacing + " m" },
       ];
 
-      // Set thumb rule value separately
-      document.getElementById("thumbRuleValue").textContent = thumbRulePanelsPerPump + " per pump × " + totalPumpCount + " pump(s) = " + thumbRulePanels + " nos. (" + pumpVoltage + "V/" + vmpPerPanel + "V + 2)";
-
       grid.innerHTML = results.map(function(r) {
         return '<div class="result-item"><span class="label">' + r.label + '</span><span class="value' + (r.cls ? " " + r.cls : "") + '">' + r.value + '</span></div>';
       }).join("");
 
       // Draw layout
-      drawLayout(rows, panelsPerRow, thumbRulePanels);
+      drawLayout(rows, panelsPerRow, numPanels);
 
       // Store calculation data for Excel download
       calcData = {
         division, subdivision, schemeName, schemeId,
+        latitude, longitude, elevation, dischargeLPD, totalHead,
         subHP, subCount, subEff, subKW,
         centHP, centCount, centEff, centKW,
         totalMotorKW, solarKWp,
         singlePanelW, singlePanelKW, numPanels,
         panelAreaSqm, panelAreaMin, panelAreaMax,
         thumbRulePanelsPerPump, totalPumpCount, thumbRulePanels,
-        vfdKW, requiredArea,
+        inverterKW, vfdKW, requiredArea,
         landArea, dtwDist, landAdequate,
         rows, panelsPerRow, nsSpacing,
         pumpVoltage, vmpPerPanel
       };
 
       schemeNoteText = "calculated";
-    }
-
-    function toggleThumbRuleDetails() {
-      const section = document.getElementById("thumbRuleSection");
-      section.classList.toggle("active");
     }
 
     function drawLayout(rows, cols, totalPanels) {
@@ -788,6 +797,10 @@
       ctx.fillText("Each rectangle = 1 solar panel (" + panelW + "W) | N–S spacing: 3.5 m | Panels aligned with seasonal irradiance", 16, legendY);
     }
 
+    function downloadSchemeNote() {
+      downloadExcel();
+    }
+
     function downloadExcel() {
       if (!calcData) { calculate(); }
       if (!calcData) return;
@@ -822,6 +835,11 @@
         '<tr><td class="label">Total Motor Load</td><td class="value">' + d.totalMotorKW.toFixed(2) + ' kW</td></tr>',
         '<tr><td colspan="2"></td></tr>',
         '<tr><th colspan="2">Site Details</th></tr>',
+        '<tr><td class="label">Latitude</td><td class="value">' + d.latitude + '</td></tr>',
+        '<tr><td class="label">Longitude</td><td class="value">' + d.longitude + '</td></tr>',
+        '<tr><td class="label">Elevation above MSL</td><td class="value">' + d.elevation.toFixed(1) + ' m</td></tr>',
+        '<tr><td class="label">Discharge</td><td class="value">' + d.dischargeLPD.toLocaleString() + ' LPD</td></tr>',
+        '<tr><td class="label">Total Head</td><td class="value">' + d.totalHead.toFixed(1) + ' m</td></tr>',
         '<tr><td class="label">Shadow-free Land Area</td><td class="value">' + d.landArea + ' sq.m</td></tr>',
         '<tr><td class="label">DTW to Pump House Distance</td><td class="value">' + d.dtwDist + ' m</td></tr>',
         '<tr><td colspan="2"></td></tr>',
@@ -830,7 +848,8 @@
         '<tr><td class="label">Panel Wattage</td><td class="value">' + d.singlePanelW + ' Wp (' + d.singlePanelKW + ' kWp)</td></tr>',
         '<tr><td class="label">Panel Area (approx)</td><td class="value">2 sq.m (±10%, i.e. ' + d.panelAreaMin + '–' + d.panelAreaMax + ' sq.m)</td></tr>',
         '<tr><td class="label">Number of Panels (by kWp)</td><td class="value">' + d.numPanels + '</td></tr>',
-        '<tr><td class="label">Number of Panels (Thumb rule)</td><td class="value">' + d.thumbRulePanelsPerPump + ' per pump × ' + d.totalPumpCount + ' pump(s) = ' + d.thumbRulePanels + ' nos. (' + d.pumpVoltage + 'V/' + d.vmpPerPanel + 'V + 2)</td></tr>',
+        '<tr><td class="label">Thumb Rule Panels (voltage)</td><td class="value">' + d.thumbRulePanelsPerPump + ' per pump × ' + d.totalPumpCount + ' pump(s) = ' + d.thumbRulePanels + ' nos. (' + d.pumpVoltage + 'V/' + d.vmpPerPanel + 'V + 2)</td></tr>',
+        '<tr><td class="label">Solar Inverter Size</td><td class="value">' + d.inverterKW + ' kW</td></tr>',
         '<tr><td class="label">VFD Size</td><td class="value">' + d.vfdKW + ' kW</td></tr>',
         '<tr><td class="label">Required Land Area</td><td class="value">' + d.requiredArea + ' sq.m</td></tr>',
         '<tr><td class="label">Available Land Area</td><td class="value">' + d.landArea + ' sq.m</td></tr>',
@@ -841,6 +860,7 @@
         '<tr><th colspan="2">Calculation Formulae</th></tr>',
         '<tr><td class="label">Motor kW</td><td>(HP × 0.746 × Pump Count) / (Efficiency / 100)</td></tr>',
         '<tr><td class="label">Solar Capacity</td><td>Total Motor kW × 1.5 (oversize factor)</td></tr>',
+        '<tr><td class="label">Inverter Size</td><td>ceil(Total Motor kW × 1.25)</td></tr>',
         '<tr><td class="label">VFD Size</td><td>ceil(Total Motor kW × 1.2)</td></tr>',
         '<tr><td class="label">Required Land Area</td><td>ceil(Solar kWp × 9 sq.m/kWp)</td></tr>',
         '<tr><td class="label">Thumb Rule Panels</td><td>(Pump Voltage / Vmp per Panel) + 2 per pump</td></tr>',
